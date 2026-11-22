@@ -749,8 +749,9 @@ body.auth-locked > *:not(.auth-modal):not(.forgot-modal):not(.reset-modal):not(.
   <div class="audit-surface">
     <div class="audit-section-title"><span>3</span><b>FILE UPLOAD</b></div>
     <p style="font-size:12px;color:#64748b;line-height:1.5;margin:10px 0">Tracking ও Audit-এর তথ্য পাওয়ার জন্য Excel Workbook upload করুন। Workbook একবার upload করলেই একই session-এ একাধিক AWB check করতে পারবেন।</p>
-    <div id="auditUploadControl" class="field"><label>Upload / Replace Shared Audit Excel Workbook (Admin / Authorized User)</label><input type="file" id="auditWorkbookFile" accept=".xlsx,.xls"></div>
-    <div class="actions" style="margin-top:8px"><button type="button" class="btn secondary" id="refreshSharedAuditWorkbook">↻ Refresh Shared Workbook</button><span id="sharedAuditWorkbookInfo" style="font-size:11px;color:#64748b;align-self:center"></span></div>
+    <div id="auditUploadControl" class="field"><label>Upload / Replace Shared Audit Excel Workbook (Admin / Authorized User)</label><input type="file" id="auditWorkbookFile" accept=".xlsx,.xls">
+    </div>
+    <div class="actions" style="margin-top:8px"><button type="button" class="btn secondary" id="refreshSharedAuditWorkbook">↻ Refresh Shared Workbook</button><button type="button" class="btn secondary" id="clearSharedAuditWorkbook" style="background:#dc2626;color:#fff;border-color:#dc2626">✕ Clear Uploaded Excel</button><span id="sharedAuditWorkbookInfo" style="font-size:11px;color:#64748b;align-self:center"></span></div>
     <div id="auditWorkbookStatus" style="font-size:12px;margin:10px 0 0;color:#526174">Shared Excel workbook load করা হচ্ছে…</div>
   </div>
 </section>
@@ -2958,6 +2959,8 @@ document.getElementById('billingSaveEdit')?.addEventListener('click',saveBilling
     if(control)control.style.display=mayUploadSharedAudit()?'block':'none';
     const input=$('auditWorkbookFile');
     if(input)input.disabled=!mayUploadSharedAudit();
+    const clearButton=$('clearSharedAuditWorkbook');
+    if(clearButton)clearButton.style.display=mayUploadSharedAudit()?'inline-flex':'none';
   }
   function applySharedWorkbook(wb){
     loadWorkbookData(wb);populateAuditFilters();filteredAuditRows=[];
@@ -3012,6 +3015,30 @@ document.getElementById('billingSaveEdit')?.addEventListener('click',saveBilling
       $('auditWorkbookStatus').textContent='Upload error: '+(err?.message||err)+' — Supabase Storage INSERT / UPDATE policy check করুন।';
       await loadSharedAuditWorkbook();
     }finally{e.target.value='';}
+  });
+  $('clearSharedAuditWorkbook')?.addEventListener('click',async()=>{
+    if(!mayUploadSharedAudit()){alert('Admin অথবা Admin-authorized user ছাড়া Shared Excel Clear করা যাবে না.');return;}
+    if(!window.sb||!window.currentUser){alert('Please login first.');return;}
+    const confirmed=confirm('সতর্কতা: Shared Storage থেকে uploaded Excel workbook ও metadata স্থায়ীভাবে মুছে যাবে। এরপর সব User আর এই workbook দিয়ে Audit/Tracking করতে পারবে না। আপনি কি নিশ্চিত?');
+    if(!confirmed)return;
+    const btn=$('clearSharedAuditWorkbook');
+    if(btn)btn.disabled=true;
+    $('auditWorkbookStatus').textContent='Shared Storage থেকে uploaded Excel মুছে ফেলা হচ্ছে…';
+    try{
+      const {data,error}=await window.sb.storage.from(SHARED_AUDIT_BUCKET).remove([SHARED_AUDIT_PATH,SHARED_AUDIT_META_PATH]);
+      if(error)throw error;
+      workbook=null;rowRecords=[];challanRecords=[];auditRecords=[];filteredAuditRows=[];
+      if($('auditReportResults'))$('auditReportResults').innerHTML='';
+      if($('auditReportSummary'))$('auditReportSummary').textContent='Shared Excel workbook Clear করা হয়েছে।';
+      if($('sharedAuditWorkbookInfo'))$('sharedAuditWorkbookInfo').textContent='';
+      if($('auditWorkbookStatus'))$('auditWorkbookStatus').textContent='✓ Uploaded Shared Excel workbook Clear/Delete করা হয়েছে। এখন সব User-এর Shared Storage-এ workbook নেই।';
+      if($('excelLookupStatus'))$('excelLookupStatus').textContent='নতুন Shared Workbook upload না করা পর্যন্ত Tracking / Audit data পাওয়া যাবে না।';
+      if($('auditReportPdfBtn'))$('auditReportPdfBtn').disabled=true;
+      if($('auditReportExcelBtn'))$('auditReportExcelBtn').disabled=true;
+      modeResults.tracking=[];modeResults.audit=[];results=modeResults[mode];renderResults();
+    }catch(err){
+      $('auditWorkbookStatus').textContent='Clear error: '+(err?.message||err)+' — Supabase Storage DELETE policy check করুন।';
+    }finally{if(btn)btn.disabled=false;}
   });
   $('refreshSharedAuditWorkbook')?.addEventListener('click',loadSharedAuditWorkbook);
   window.addEventListener('fedexProfileReady',loadSharedAuditWorkbook);
