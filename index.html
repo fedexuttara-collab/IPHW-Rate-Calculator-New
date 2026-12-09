@@ -994,14 +994,14 @@ function updateIcpcUsed(){
   // Normal Rate always uses the fixed ICPC code.
   let icpc='799699109';
 
-  // Rate A and Rate B retain the existing Zone + Weight rules.
+  // Rate A and Rate B: apply the approved Zone + Weight mapping.
   if(currentPlan==='A' || currentPlan==='B'){
     const zone=String($('zone')?.textContent||'').trim().toUpperCase();
     const weight=Number($('weight')?.value||0);
 
-    if(zone==='B' && Number.isFinite(weight) && weight>0 && weight<=40){
+    if((zone==='B' || zone==='H') && Number.isFinite(weight) && weight>0 && weight<=40){
       icpc='806659533';
-    }else if(zone==='G' && Number.isFinite(weight) && weight>=41){
+    }else if(zone==='G' && Number.isFinite(weight) && weight>40){
       icpc='629048715';
     }
   }
