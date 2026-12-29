@@ -507,7 +507,7 @@ body.auth-locked > *:not(.auth-modal):not(.forgot-modal):not(.reset-modal):not(.
   <div class="demo-rule"></div>
   <div class="demo-quick-grid">
    <button type="button" class="demo-quick calculator" onclick="window.openFedExAdminSection('calculator')"><span class="demo-quick-icon">▦</span><span><b>Calculator</b><strong>Quick Access</strong></span></button>
-   <button type="button" class="demo-quick audit" onclick="alert('Audit module is not included in this HTML file.')"><span class="demo-quick-icon">✓</span><span><b>Audit</b><strong>Ready</strong></span></button>
+   <button type="button" class="demo-quick audit" onclick="window.openOdaCheck()"><span class="demo-quick-icon">✓</span><span><b>ODA Checking</b><strong>Check</strong></span></button>
    <button type="button" class="demo-quick challan" onclick="window.openFedExAdminSection('challan')"><span class="demo-quick-icon">▤</span><span><b>Challan</b><strong>Manage</strong></span></button>
    <button type="button" class="demo-quick reports" onclick="window.openFedExAdminSection('logs')"><span class="demo-quick-icon">▥</span><span><b>Reports</b><strong>View</strong></span></button>
   </div>
@@ -574,6 +574,8 @@ body.auth-locked > *:not(.auth-modal):not(.forgot-modal):not(.reset-modal):not(.
     <div class="auto-row normal-only"><span>Customs Fee (BDT)</span><strong id="normalCustomBdt">—</strong><em>BDT</em></div>
     <div class="auto-row rate-ab-only" id="rateAbGovtFeeRow" style="display:none"><span>Govt. Fee (BDT)</span><strong id="rateAbGovtFeeBdt">6.00</strong><em>BDT</em></div>
     <div class="auto-row"><span>ODA Charge (BDT)</span><strong id="odaBdt">—</strong><em>BDT</em></div>
+    <div class="auto-row rate-ab-only"><span>ODA Fuel Surcharge (BDT)</span><strong id="abOdaFuel">—</strong><em>BDT</em></div>
+    <div class="auto-row rate-ab-only"><span>Total ODA = ODA + Fuel (BDT)</span><strong id="abTotalOda">—</strong><em>BDT</em></div>
     <div class="auto-row"><span>Subtotal / Without VAT</span><strong id="subtotal">—</strong><em>BDT</em></div>
     <div class="auto-row"><span>VAT Amount</span><strong id="vatAmount">—</strong><em>BDT</em></div>
     <div class="auto-row grand-row"><span>GRAND TOTAL WITHOUT VAT</span><strong id="grandNoVat">—</strong><em>BDT</em></div>
@@ -603,8 +605,10 @@ body.auth-locked > *:not(.auth-modal):not(.forgot-modal):not(.reset-modal):not(.
       <div class="toolbar" style="margin-bottom:7px"><select id="rateCountrySelect" class="search" style="background:#fff"><option value="">Select destination country</option></select></div>
       <div class="tablewrap" style="max-height:220px"><table><thead id="countryRateHead"><tr><th>Country</th><th>Zone</th><th>Weight / Package</th><th>Rate</th></tr></thead><tbody id="countryRateBody"><tr><td colspan="4">Select a country to view its zone-wise rate chart.</td></tr></tbody></table></div>
     </div>
+    <div id="fullRateChart" class="admin-only">
     <div class="toolbar"><input id="rateSearch" class="search" placeholder="Search weight range"></div>
     <div class="tablewrap"><table><thead id="rateHead"></thead><tbody id="rateBody"></tbody></table></div>
+    </div>
   </div>
   <div id="zonePanel" class="panel">
     <div class="toolbar"><input id="zoneSearch" class="search" placeholder="Search country"></div>
@@ -612,7 +616,7 @@ body.auth-locked > *:not(.auth-modal):not(.forgot-modal):not(.reset-modal):not(.
   </div>
   <div id="odaPanel" class="panel">
     <div class="toolbar"><input id="odaSearch" class="search" placeholder="Search ODA country or city"></div>
-    <div class="tablewrap"><table><thead id="odaHead"></thead><tbody id="odaBody"></tbody></table></div>
+    <div class="tablewrap"><table><thead id="odaHead"><tr><th>Country</th><th>City</th><th>Begin Postal Code</th><th>End Postal Code</th></tr></thead><tbody id="odaBody"></tbody></table></div>
   </div>
 </section>
 </div>
@@ -945,7 +949,9 @@ function rateFor(country,weight){
 }
 function postalMatches(postal,beg,end){
   if(!String(postal).trim()||beg===''||beg==null)return false;
-  const p=String(postal).trim(), b=String(beg).trim(), e=String(end??'').trim()||b;
+  let p=String(postal).trim(); const b=String(beg).trim(), e=String(end??'').trim()||b;
+  // Portugal format 9004-123: ranges are stored as the first 4 digits
+  const pt=p.match(/^(\d{4})\s*[-–]?\s*\d{3}$/); if(pt&&/^\d{4}$/.test(b)&&/^\d{4}$/.test(e))p=pt[1];
   const pn=Number(p),bn=Number(b),en=Number(e);
   if(Number.isFinite(pn)&&Number.isFinite(bn)&&Number.isFinite(en))return pn>=bn&&pn<=en;
   return p>=b&&p<=e;
@@ -1033,7 +1039,7 @@ function calculate(){
   $('roundedWeight').textContent=currentPlan==='NORMAL'?(rr.packageCode||packageCode):((rr.rounded||rr.rounded===0)?rr.rounded+' KG':'—');
   $('zone').textContent=rr.zone||'Country not found';
   updateIcpcUsed();
-  const rateDisplay=rr.rate!=null?(currentPlan==='NORMAL'?'—':usd(rr.rate)):rr.range;
+  const rateDisplay=rr.rate!=null?(currentPlan==='NORMAL'?'—':money(rr.rate)):rr.range;
   $('perKg').textContent=rateDisplay;
 
   const warn=$('warning');
@@ -1079,7 +1085,7 @@ function calculate(){
   const odaBdt=odaUsd*fx;
   const odaFuelBdt=odaFuel*fx-odaBdt;
   $('odaType').textContent=odaType;
-  $('odaStatus').innerHTML=odaApplies?'<span class="status oda">ODA applies</span>':(noLocationProvided?'<span class="status nooda">Enter postal code</span>':'<span class="status nooda">No ODA</span>');
+  $('odaStatus').innerHTML=odaApplies?'<span class="status oda">ODA applies</span>':(noLocationProvided?'<span class="status neutral">Enter postal code</span>':'<span class="status nooda">No ODA</span>');
   $('odaUsd').textContent=usd(odaUsd);
   $('odaBdt').textContent=money(odaBdt);
   $('odaFuel').textContent=money(odaFuelBdt);
@@ -1139,6 +1145,8 @@ function calculate(){
     $('grandNoVat').textContent=money(subtotal);
     $('grandVat').textContent=money(subtotal+vatAmount);
   }
+  $('abOdaFuel').textContent=$('odaFuel').textContent;
+  $('abTotalOda').textContent=money(odaBdt+odaFuelBdt);
   $('matchInfo').textContent=`ODA records for ${country||'selected country'}: ${oda.rows.length} • ODA Type: ${odaType} • Rate Type: ${currentPlan==='NORMAL'?'Normal Rate':'Rate '+currentPlan}`;
 }
 function renderRates(q=''){
@@ -2814,5 +2822,86 @@ body>.wrap>.authbar,body>.wrap>.onlinebar{display:none!important}
 @media(max-width:760px){:root{--demo-head:82px;--demo-side:70px}.admin-sidebar{width:70px!important;min-width:70px!important}.demo-topbar{padding:0 8px!important}.demo-top-left{gap:8px}.demo-fedex-logo{font-size:28px;letter-spacing:-3px}.demo-top-divider{height:45px;width:1px}.demo-title{font-size:14px;white-space:normal}.demo-subtitle{font-size:9px;white-space:normal}.demo-top-right{gap:5px;font-size:10px}.demo-top-welcome{gap:3px!important}.demo-header-welcome{font-size:13px}.demo-header-connected{font-size:9px}.demo-user-icon{font-size:15px}.demo-top-divider.small{height:30px;margin:0 3px}.demo-signin{font-size:11px;padding:8px 9px;border-radius:7px}.admin-nav>button,.admin-menu-trigger{justify-content:center!important;padding:8px 3px!important;min-height:44px!important}.admin-nav>button span:not(.nav-icon),.admin-menu-trigger>span:not(.nav-icon){display:none!important}.admin-menu-group>.admin-submenu{display:none!important}.admin-menu-group.open>.admin-submenu{display:block!important;position:absolute!important;left:64px!important;top:0!important;width:190px!important;background:#17245d!important;padding:5px!important;z-index:11000!important}.admin-submenu button{font-size:12px!important}.admin-logout{margin:8px 5px 12px!important;padding:8px 2px!important;font-size:11px!important}body>.wrap{padding:calc(var(--demo-head) + 12px) 8px 18px!important}.demo-welcome-title{font-size:26px}.demo-welcome-sub{font-size:15px}.demo-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.demo-quick{min-height:88px;padding:8px;gap:8px}.demo-quick-icon{width:42px;height:42px;flex-basis:42px;font-size:24px;border-radius:12px}.demo-quick b,.demo-quick strong{font-size:13px}.demo-footer{font-size:11px;flex-wrap:wrap}}
 </style>
 
+<!-- ODA Checking (added) -->
+<style>
+#odaCheckDialog{width:min(440px,calc(100% - 28px));border:0;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0005;color:#172033}
+#odaCheckDialog::backdrop{background:#0b1f3a99}
+#odaCheckDialog h2{margin:0 0 12px;font-size:17px}
+#odaCheckDialog .field{margin-bottom:10px}
+#odaCheckResult{margin-top:12px;font-size:13px;line-height:1.5}
+</style>
+<dialog id="odaCheckDialog" aria-labelledby="odaCheckTitle">
+  <h2 id="odaCheckTitle">ODA Checking</h2>
+  <div class="field"><label for="ocCountry">Country</label><input id="ocCountry" list="ocCountries" autocomplete="off"><datalist id="ocCountries"></datalist></div>
+  <div class="field"><label for="ocCity">City</label><input id="ocCity" list="ocCities" autocomplete="off"><datalist id="ocCities"></datalist></div>
+  <div class="field"><label for="ocPostal">Postal code</label><input id="ocPostal" autocomplete="off"></div>
+  <div id="odaCheckResult" role="status"></div>
+  <div class="actions"><button type="button" class="btn primary" id="ocCheck">Check ODA</button><button type="button" class="btn secondary" id="ocClose">Close</button></div>
+</dialog>
+<script>
+(function(){
+  const dlg=$('odaCheckDialog'), out=$('odaCheckResult');
+  const options=list=>list.map(v=>'<option value="'+esc(v)+'"></option>').join('');
+  const countries=[...new Set([...Object.keys(DATA.zones),...DATA.oda.map(r=>r[0])])].sort();
+  $('ocCountries').innerHTML=options(countries);
+  const findCountry=()=>countries.find(c=>norm(c)===norm($('ocCountry').value));
+  function show(cls,text){out.innerHTML='<span class="status '+cls+'">'+esc(text)+'</span>';}
+  function check(){
+    const country=findCountry(), city=$('ocCity').value.trim(), postal=$('ocPostal').value.trim();
+    if(!country) return show('neutral','Select a country from the list');
+    const res=findODA(country,postal,city);
+    if(!res.rows.length) return show('neutral','No ODA data for '+country);
+    if(!city&&!postal) return show('neutral','Enter a city or postal code');
+    if(res.matched.length){show('oda','ODA applies');out.innerHTML+='<div>Matched by: '+esc(res.matchedBy)+'</div>';}
+    else show('nooda','No ODA');
+  }
+  $('ocCountry').addEventListener('input',()=>{
+    const c=findCountry();
+    $('ocCity').value='';$('ocPostal').value='';out.innerHTML='';
+    $('ocCities').innerHTML=c?options([...new Set(DATA.oda.filter(r=>norm(r[0])===norm(c)&&String(r[1]).trim()).map(r=>String(r[1]).trim()))].sort()):'';
+  });
+  ['ocCity','ocPostal'].forEach(id=>$(id).addEventListener('input',()=>{out.innerHTML='';}));
+  dlg.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();check();}});
+  $('ocCheck').addEventListener('click',check);
+  $('ocClose').addEventListener('click',()=>dlg.close());
+  window.openOdaCheck=()=>dlg.showModal();
+})();
+</script>
+<style>#fullRateChart.admin-only.show{display:block!important}</style>
+<style>
+.status.oda{background:#d6202a;color:#fff}
+.status.nooda{background:#087f5b;color:#fff}
+#odaStatus .status,#odaCheckResult .status{font-size:14px;padding:6px 14px}
+#perKg{display:inline-block;white-space:nowrap;background:#ffe45c;color:#172033;font-size:14px;font-weight:900;padding:3px 8px;border-radius:6px}
+#countryRateBody td:nth-child(4){background:#fff1a8!important;color:#172033;font-size:13px;font-weight:900}
+</style>
+<style id="visualPolish">
+@media screen{
+.wrap .card{border-color:#e6e0f3;border-radius:16px;box-shadow:0 8px 28px #2a12660f;padding:20px}
+.wrap .card h2{color:#2b0a63;font-size:18px;padding-bottom:10px;border-bottom:2px solid #f0eafa}
+.wrap .field input,.wrap .field select,.wrap .settings input,.wrap .search{border-color:#d6cfe8;border-radius:10px}
+.wrap .field input:focus,.wrap .field select:focus,.wrap .settings input:focus,.wrap .search:focus{border-color:#6518ce;box-shadow:0 0 0 3px #6518ce26}
+.wrap .settings{background:#faf8ff;border-color:#e8e0f8}
+.wrap .btn{border-radius:10px}
+.wrap .btn:hover{filter:brightness(1.08)}
+.wrap .btn:focus-visible,.wrap .plan:focus-visible,.wrap .tab:focus-visible,.demo-quick:focus-visible{outline:3px solid #ff6b00;outline-offset:2px}
+.wrap .primary,.wrap .plan.active,.wrap .tab.active{background:linear-gradient(135deg,#4d148c,#6c1fd1);border-color:#4d148c;color:#fff}
+.wrap .auto-row strong{font-size:13px;font-variant-numeric:tabular-nums}
+.wrap .auto-row:not(.auto-head):not(.grand-row):hover{background:#faf8ff}
+.wrap .auto-row.grand-row{background:linear-gradient(135deg,#05603f,#0a7f52);margin-top:8px;border:0;border-radius:12px;padding-top:12px;padding-bottom:12px;background:linear-gradient(135deg,#05603f,#0a7f52)}
+.wrap .auto-row.grand-row *{color:#fff!important}
+.wrap .auto-row.grand-row strong{font-size:20px}
+.wrap .auto-calc-table{border:0;overflow:visible}
+.wrap .auto-row:not(.auto-head):not(.grand-row){padding-top:9px;padding-bottom:9px}
+.wrap .auto-head{background:#f1ecfb;border-radius:10px}
+.wrap .auto-head *{color:#2b0a63}
+.wrap .card{border-top:4px solid #5a17b8}
+.wrap #icpcUsed{color:#4d148c}
+.wrap th{background:#f1ecfb;color:#2b0a63}
+.wrap tbody tr:nth-child(even) td{background:#fcfbff}
+.demo-quick{box-shadow:0 4px 14px #2a12660d}
+.demo-quick:hover{box-shadow:0 10px 24px #2a126624}
+}
+</style>
 </body>
 </html>
